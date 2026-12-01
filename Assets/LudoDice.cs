@@ -83,11 +83,22 @@ public sealed partial class LudoDice : MonoBehaviour
             return;
         }
 
+        if (aiSeats[player])
+        {
+            UpdateAiTurn();
+            return;
+        }
+
+        if (phase == MatchPhase.Choose && TryAutoMove())
+            return;
+
         if (!TryGetPointer(out Vector2 pointer))
             return;
 
         if (phase == MatchPhase.Choose)
         {
+            if (TryPickNumber(pointer))
+                return;
             if (diceCount == 2 && DiceRect().Contains(pointer))
             {
                 for (int i = 0; i < diceCount; i++)
@@ -101,9 +112,12 @@ public sealed partial class LudoDice : MonoBehaviour
             return;
         }
 
-        if (phase != MatchPhase.Roll || !DiceRect().Contains(pointer))
-            return;
+        if (phase == MatchPhase.Roll && DiceRect().Contains(pointer))
+            StartRoll();
+    }
 
+    private void StartRoll()
+    {
         for (int i = 0; i < diceCount; i++)
             targetFaces[i] = Random.Range(1, 7);
         animationStep = -1;
@@ -168,6 +182,8 @@ public sealed partial class LudoDice : MonoBehaviour
         }
 
         DrawTimer();
+        DrawScores();
+        DrawHomePop();
         if (faces == null)
             return;
 
@@ -195,5 +211,6 @@ public sealed partial class LudoDice : MonoBehaviour
             GUI.color = previousColor;
         }
         DrawTokenHighlights();
+        DrawNumberPicker();
     }
 }

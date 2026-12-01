@@ -10,19 +10,37 @@ public sealed partial class LudoDice
 
     private void InitializeAudio()
     {
-        effectsSource = gameObject.AddComponent<AudioSource>();
+        effectsSource = GetComponent<AudioSource>();
+        if (effectsSource == null)
+            effectsSource = gameObject.AddComponent<AudioSource>();
         effectsSource.playOnAwake = false;
         effectsSource.spatialBlend = 0;
         effectsSource.volume = 0.8f;
         var cues = (Cue[])System.Enum.GetValues(typeof(Cue));
         effects = new AudioClip[cues.Length];
         foreach (Cue cue in cues)
-            effects[(int)cue] = Resources.Load<AudioClip>($"LudoAudio/{cue}");
+        {
+            AudioClip clip = Resources.Load<AudioClip>($"LudoAudio/{cue}");
+            if (clip == null)
+            {
+                Debug.LogWarning($"Could not load Ludo sound: {cue}.", this);
+                continue;
+            }
+
+            effects[(int)cue] = clip;
+            if (clip.loadState == AudioDataLoadState.Unloaded && !clip.LoadAudioData())
+                Debug.LogWarning($"Could not prepare Ludo sound: {cue}.", this);
+        }
     }
 
     private void PlayCue(Cue cue)
     {
-        if (effectsSource != null && effects?[(int)cue] is AudioClip clip)
+        // The editor can reload scripts during a match without rerunning Awake.
+        if (effectsSource == null || effects == null)
+            InitializeAudio();
+
+        AudioClip clip = effects[(int)cue];
+        if (clip != null)
             effectsSource.PlayOneShot(clip);
     }
 

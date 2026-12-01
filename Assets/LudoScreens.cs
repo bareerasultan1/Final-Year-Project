@@ -83,6 +83,7 @@ public sealed partial class LudoDice
         // One finished token outweighs any possible difference in total progress.
         const int finishWeight = TokensPerPlayer * (Finish + 1) + 1;
         int highest = -1;
+        int highestPoints = -1;
         int leader = -1;
         foreach (int seat in ActiveSeats)
         {
@@ -94,12 +95,14 @@ public sealed partial class LudoDice
                     score += finishWeight;
             }
 
-            if (score > highest)
+            int points = scores[seat];
+            if (points > highestPoints || (points == highestPoints && score > highest))
             {
                 highest = score;
+                highestPoints = points;
                 leader = seat;
             }
-            else if (score == highest)
+            else if (points == highestPoints && score == highest)
             {
                 leader = -1;
             }
@@ -127,6 +130,15 @@ public sealed partial class LudoDice
         ? new Rect(551 + 86 * index, 305, 76, 38)
         : new Rect(103 + 87 * index, 546, 76, 38);
 
+    private Rect SeatCard(int seat)
+    {
+        int col = seat is 1 or 2 ? 1 : 0;
+        int row = seat >= 2 ? 1 : 0;
+        return WideMenu
+            ? new Rect(28 + col * 214, 165 + row * 86, 204, 76)
+            : new Rect(24 + col * 220, 191 + row * 99, 212, 90);
+    }
+
     private Rect MenuPixels(Rect area)
     {
         if (!drawingMenu)
@@ -153,6 +165,14 @@ public sealed partial class LudoDice
                 }
                 break;
             case GameScreen.Setup:
+                foreach (int seat in ActiveSeats)
+                {
+                    if (!SeatCard(seat).Contains(local))
+                        continue;
+                    aiSeats[seat] = !aiSeats[seat];
+                    PlayCue(Cue.Select);
+                    return;
+                }
                 for (int i = 0; i < Seats.Length; i++)
                     if (CountOption(i).Contains(local))
                     {
@@ -267,15 +287,10 @@ public sealed partial class LudoDice
         for (int i = 0; i < Seats.Length; i++)
             DrawMenuButton(CountOption(i), $"{i + 2}", playerCount == i + 2);
 
+        DrawText(WideMenu ? new Rect(236, 66, 198, 28) : new Rect(240, 82, 214, 27),
+            "Tap a seat to switch", 18, Muted, TextAnchor.MiddleRight);
         for (int seat = 0; seat < SeatColors.Length; seat++)
-        {
-            int col = seat is 1 or 2 ? 1 : 0;
-            int row = seat >= 2 ? 1 : 0;
-            Rect card = WideMenu
-                ? new Rect(28 + col * 214, 165 + row * 86, 204, 76)
-                : new Rect(24 + col * 220, 191 + row * 99, 212, 90);
-            DrawSeatCard(card, seat, System.Array.IndexOf(ActiveSeats, seat) >= 0);
-        }
+            DrawSeatCard(SeatCard(seat), seat, System.Array.IndexOf(ActiveSeats, seat) >= 0);
 
         DrawText(WideMenu ? new Rect(486, 78, 260, 38) : new Rect(24, 405, 432, 33),
             "Minutes", 23, Color.white, TextAnchor.MiddleLeft);
@@ -315,8 +330,11 @@ public sealed partial class LudoDice
         {
             Fill(MenuPixels(new Rect(area.x + 26, area.y + 43, 17, 3)), Cream);
         }
-        DrawText(new Rect(area.x + 71, area.y, area.width - 83, area.height), PlayerColors[seat],
-            24, active ? Color.white : Muted, TextAnchor.MiddleLeft);
+        DrawText(new Rect(area.x + 71, area.y + area.height / 2 - 26, area.width - 83, 29),
+            PlayerColors[seat], 24, active ? Color.white : Muted, TextAnchor.MiddleLeft);
+        string role = active ? (aiSeats[seat] ? "AI" : "Human") : "Empty";
+        DrawText(new Rect(area.x + 71, area.y + area.height / 2 + 4, area.width - 83, 22),
+            role, 17, active && aiSeats[seat] ? Cream : Muted, TextAnchor.MiddleLeft);
     }
 
     private void DrawMenuButton(Rect area, string label, bool selected)
@@ -396,6 +414,22 @@ public sealed partial class LudoDice
         GUI.Label(area, content, menuText);
     }
 
+    private void DrawScores()
+    {
+        float unit = boardCamera.pixelHeight / (2 * boardCamera.orthographicSize);
+        foreach (int seat in ActiveSeats)
+        {
+            Transform profile = playerProfiles[seat];
+            if (profile == null)
+                continue;
+            Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
+            Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
+                unit * 1.25f, unit * 0.22f);
+            DrawText(label, $"{scores[seat]} pts", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
+                Cream, TextAnchor.MiddleLeft);
+        }
+    }
+
     private void DrawTimer()
     {
         int seconds = Mathf.Max(0, Mathf.CeilToInt((float)(matchDeadline - Time.unscaledTimeAsDouble)));
@@ -413,11 +447,12 @@ public sealed partial class LudoDice
             Panel(move, MenuBackground, Mathf.Max(4, unit * 0.10f));
             DrawText(move, $"Move {MoveValue}", hintSize, Cream);
         }
-        if (Time.unscaledTime < captureNoticeUntil)
+        bool captured = Time.unscaledTime < captureNoticeUntil;
+        if (captured || aiSeats[player])
         {
             Rect capture = new(area.xMin - unit * 2.02f, area.y, unit * 1.94f, area.height);
             Panel(capture, MenuBackground, Mathf.Max(4, unit * 0.10f));
-            DrawText(capture, "Captured", hintSize, Cream);
+            DrawText(capture, captured ? "Captured" : "AI turn", hintSize, Cream);
         }
     }
 }

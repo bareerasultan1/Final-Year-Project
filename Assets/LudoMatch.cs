@@ -24,6 +24,13 @@ public sealed partial class LudoDice
     private readonly Vector3[] homePositions = new Vector3[16];
     private readonly Vector3[] tokenScales = new Vector3[16];
     private readonly SpriteRenderer[] tokenSprites = new SpriteRenderer[16];
+    private const int CapturePoints = 3;
+    private const int FinishPoints = 5;
+    private readonly int[] scores = new int[PlayerColors.Length];
+    private int pickingForToken = -1;
+    private const float HomePopDuration = 0.52f;
+    private float homePopStart = float.NegativeInfinity;
+    private Vector3 homePopPosition;
     private MatchPhase phase;
     private int player;
     private int consecutiveSixes;
@@ -66,8 +73,12 @@ public sealed partial class LudoDice
 
     private void ResetMatch()
     {
+        pickingForToken = -1;
+        homePopStart = float.NegativeInfinity;
+        System.Array.Clear(scores, 0, scores.Length);
         player = ActiveSeats[0];
         rolling = false;
+        aiReadyAt = -1;
         consecutiveSixes = 0;
         result = 0;
         pendingDice = selectedDie = 0;
@@ -130,13 +141,105 @@ public sealed partial class LudoDice
         return step == Home ? value == 6 : step < Finish && step + value <= Finish;
     }
 
+    private int MoveDestination(int token, int value) => steps[token] == Home ? 0 : steps[token] + value;
+
+    private bool TryAutoMove()
+    {
+        int onlyToken = -1;
+        int onlyDie = -1;
+        for (int die = 0; die < diceCount; die++)
+        {
+            if ((pendingDice & (1 << die)) == 0)
+                continue;
+            int value = visibleFaces[die];
+            for (int token = player * TokensPerPlayer; token < (player + 1) * TokensPerPlayer; token++)
+            {
+                if (!CanMove(token, value))
+                    continue;
+                if (onlyToken >= 0)
+                    return false;
+                onlyToken = token;
+                onlyDie = die;
+            }
+        }
+
+        if (onlyToken < 0)
+            return false;
+
+        selectedDie = onlyDie;
+        StartCoroutine(MoveToken(onlyToken));
+        return true;
+    }
+
+    private int LegalDiceForToken(int token)
+    {
+        int legal = 0;
+        for (int die = 0; die < diceCount; die++)
+            if ((pendingDice & (1 << die)) != 0 && CanMove(token, visibleFaces[die]))
+                legal |= 1 << die;
+        return legal;
+    }
+
+    private Rect NumberPicker()
+    {
+        Vector3 screen = boardCamera.WorldToScreenPoint(tokenObjects[pickingForToken].position);
+        float size = Mathf.Clamp(DiceRect().height * 0.64f, 19, 32);
+        float width = size * 2 + 12;
+        float x = Mathf.Clamp(screen.x - width / 2, 4, Screen.width - width - 4);
+        float y = Mathf.Clamp(Screen.height - screen.y - size * 1.55f, 4, Screen.height - size - 12);
+        return new Rect(x, y, width, size + 8);
+    }
+
+    private static Rect NumberOption(Rect box, int die)
+    {
+        float size = box.height - 8;
+        return new Rect(box.x + 4 + die * (size + 4), box.y + 4, size, size);
+    }
+
+    private bool TryPickNumber(Vector2 pointer)
+    {
+        if (pickingForToken < 0)
+            return false;
+        Rect box = NumberPicker();
+        if (!box.Contains(pointer))
+        {
+            pickingForToken = -1;
+            return false;
+        }
+        for (int die = 0; die < diceCount; die++)
+        {
+            if (!NumberOption(box, die).Contains(pointer))
+                continue;
+            int token = pickingForToken;
+            pickingForToken = -1;
+            selectedDie = die;
+            StartCoroutine(MoveToken(token));
+            break;
+        }
+        return true;
+    }
+
+    private void DrawNumberPicker()
+    {
+        if (phase != MatchPhase.Choose || pickingForToken < 0)
+            return;
+        Rect box = NumberPicker();
+        Panel(box, MenuBackground, 8);
+        for (int die = 0; die < diceCount; die++)
+        {
+            Rect option = NumberOption(box, die);
+            Panel(option, Cream, 5);
+            DrawText(option, visibleFaces[die].ToString(), Mathf.RoundToInt(option.height * 0.51f), MenuBackground);
+        }
+    }
+
     private void ChooseToken(Vector2 pointer)
     {
         int selected = -1;
         float closest = Mathf.Pow(DiceRect().height * 0.44f, 2);
         for (int i = player * TokensPerPlayer; i < (player + 1) * TokensPerPlayer; i++)
         {
-            if (!CanMove(i, MoveValue))
+            if (LegalDiceForToken(i) == 0)
                 continue;
             Vector3 screen = boardCamera.WorldToScreenPoint(tokenObjects[i].position);
             float distance = (ToGuiPoint(new Vector2(screen.x, screen.y)) - pointer).sqrMagnitude;
@@ -147,15 +250,25 @@ public sealed partial class LudoDice
             }
         }
 
-        if (selected >= 0)
-            StartCoroutine(MoveToken(selected));
+        if (selected < 0)
+            return;
+        int legal = LegalDiceForToken(selected);
+        if (legal == 3)
+        {
+            pickingForToken = selected;
+            PlayCue(Cue.Select);
+            return;
+        }
+        selectedDie = legal == 1 ? 0 : 1;
+        StartCoroutine(MoveToken(selected));
     }
 
     private IEnumerator MoveToken(int token)
     {
+        pickingForToken = -1;
         phase = MatchPhase.Move;
         RefreshTokens();
-        int destination = steps[token] == Home ? 0 : steps[token] + MoveValue;
+        int destination = MoveDestination(token, MoveValue);
         Transform piece = tokenObjects[token];
         for (int step = steps[token] + 1; step <= destination; step++)
         {
@@ -176,15 +289,22 @@ public sealed partial class LudoDice
 
         steps[token] = destination;
         pendingDice &= ~(1 << selectedDie);
-        bool captured = CaptureAt(token);
+        int capturedCount = CaptureAt(token);
+        bool captured = capturedCount > 0;
+        scores[player] += capturedCount * CapturePoints;
+        if (destination == Finish)
+        {
+            scores[player] += FinishPoints;
+            homePopPosition = piece.position;
+            homePopStart = Time.unscaledTime;
+            PlayCue(Cue.Home);
+        }
         if (captured)
         {
             PlayCue(Cue.Capture);
             captureNoticeUntil = Time.unscaledTime + 1.4f;
         }
         bool won = HasWon();
-        if (destination == Finish && !won)
-            PlayCue(Cue.Home);
 
         if (won)
         {
@@ -205,30 +325,42 @@ public sealed partial class LudoDice
             NextPlayer();
     }
 
-    private bool CaptureAt(int moved)
+    private int CaptureAt(int moved)
     {
         if (steps[moved] > LastTrackStep)
-            return false;
+            return 0;
 
         int mover = moved / TokensPerPlayer;
         Vector2Int cell = Cell(mover, steps[moved]);
-        for (int rotation = 0; rotation < 4; rotation++)
-        {
-            if (cell == Rotate(new Vector2Int(1, 6), rotation) ||
-                cell == Rotate(new Vector2Int(6, 2), rotation))
-                return false;
-        }
+        if (IsSafeCell(cell))
+            return 0;
 
-        bool captured = false;
+        int captured = 0;
         for (int i = 0; i < steps.Length; i++)
         {
-            int owner = i / TokensPerPlayer;
-            if (owner == mover || steps[i] < 0 || steps[i] > LastTrackStep || Cell(owner, steps[i]) != cell)
+            if (!CanCapture(i, mover, cell))
                 continue;
+
             steps[i] = Home;
-            captured = true;
+            captured++;
         }
         return captured;
+    }
+
+    private static bool IsSafeCell(Vector2Int cell)
+    {
+        for (int rotation = 0; rotation < PlayerColors.Length; rotation++)
+            if (cell == Rotate(new Vector2Int(1, 6), rotation) ||
+                cell == Rotate(new Vector2Int(6, 2), rotation))
+                return true;
+        return false;
+    }
+
+    private bool CanCapture(int token, int mover, Vector2Int cell)
+    {
+        int owner = token / TokensPerPlayer;
+        return owner != mover && steps[token] >= 0 && steps[token] <= LastTrackStep &&
+            Cell(owner, steps[token]) == cell;
     }
 
     private bool HasWon()
@@ -279,7 +411,7 @@ public sealed partial class LudoDice
         for (int i = 0; i < steps.Length; i++)
         {
             Transform piece = tokenObjects[i];
-            bool selectable = phase == MatchPhase.Choose && i / TokensPerPlayer == player && CanMove(i, MoveValue);
+            bool selectable = phase == MatchPhase.Choose && i / TokensPerPlayer == player && LegalDiceForToken(i) != 0;
             tokenSprites[i].sortingOrder = selectable ? 4 : 2;
             if (steps[i] == Home)
             {
@@ -308,6 +440,33 @@ public sealed partial class LudoDice
         }
     }
 
+    private void DrawHomePop()
+    {
+        float t = (Time.unscaledTime - homePopStart) / HomePopDuration;
+        if (t >= 1)
+            return;
+
+        Vector3 screen = boardCamera.WorldToScreenPoint(homePopPosition);
+        Vector2 center = ToGuiPoint(new Vector2(screen.x, screen.y));
+        float size = DiceRect().height;
+        float radius = size * Mathf.Lerp(0.13f, 0.66f, Mathf.Sqrt(t));
+        float fade = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.35f, 1, t));
+        // Keep the burst anchored to the finished goti as the sparkles rise.
+        center.y -= size * 0.34f * t;
+        for (int i = 0; i < 8; i++)
+        {
+            float angle = i * (2 * Mathf.PI / 8) - Mathf.PI / 2;
+            float spread = radius * (i % 2 == 0 ? 1 : 0.72f);
+            float x = center.x + Mathf.Cos(angle) * spread;
+            float y = center.y + Mathf.Sin(angle) * spread;
+            float sparkle = Mathf.Max(2, size * (i % 2 == 0 ? 0.19f : 0.11f)) * (1 - 0.38f * t);
+            float stroke = Mathf.Max(1, sparkle * 0.27f);
+            Color color = i % 2 == 0 ? new Color(1, 0.82f, 0.31f, fade) : new Color(1, 0.98f, 0.83f, fade);
+            Panel(new Rect(x - sparkle / 2, y - stroke / 2, sparkle, stroke), color, stroke / 2);
+            Panel(new Rect(x - stroke / 2, y - sparkle / 2, stroke, sparkle), color, stroke / 2);
+        }
+    }
+
     private void DrawTokenHighlights()
     {
         if (phase != MatchPhase.Choose)
@@ -317,7 +476,7 @@ public sealed partial class LudoDice
         GUI.color = new Color(1f, 0.86f, 0.45f, 0.77f + Mathf.Sin(Time.unscaledTime * 7) * 0.2f);
         for (int i = player * TokensPerPlayer; i < (player + 1) * TokensPerPlayer; i++)
         {
-            if (!CanMove(i, MoveValue))
+            if (LegalDiceForToken(i) == 0)
                 continue;
             Vector3 world = board.TransformPoint(tokenObjects[i].localPosition);
             Vector3 screen = boardCamera.WorldToScreenPoint(world);
