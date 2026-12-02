@@ -23,13 +23,19 @@ public sealed partial class LudoDice
             return;
         }
 
-        if (TryChooseAiMove(out int die, out int token) && SelectLegalDie(die))
-            StartCoroutine(MoveToken(token));
+        if (!TryChooseAiMove(out int die, out int token, out MoveKind kind) || !SelectLegalDie(die))
+            return;
+
+        // SelectLegalDie picks the die; the level changes only once the move is really made.
+        if (kind == MoveKind.NextLevel)
+            levels[player] = MaxLevel;
+        StartCoroutine(MoveToken(token, kind));
     }
 
-    private bool TryChooseAiMove(out int bestDie, out int bestToken)
+    private bool TryChooseAiMove(out int bestDie, out int bestToken, out MoveKind bestKind)
     {
         bestDie = bestToken = -1;
+        bestKind = MoveKind.Forward;
         int bestScore = int.MinValue;
         for (int die = 0; die < diceCount; die++)
         {
@@ -42,16 +48,44 @@ public sealed partial class LudoDice
                 if (!CanMove(token, value))
                     continue;
 
+                MoveKind kind = AiForwardKind(token, value);
                 int score = ScoreAiMove(token, value);
+                if (CanCaptureBackward(token, value))
+                {
+                    int backward = ScoreAiBackwardCapture(token, value);
+                    if (backward > score)
+                    {
+                        score = backward;
+                        kind = MoveKind.Backward;
+                    }
+                }
                 if (score <= bestScore)
                     continue;
 
                 bestScore = score;
                 bestDie = die;
                 bestToken = token;
+                bestKind = kind;
             }
         }
         return bestToken >= 0;
+    }
+
+    // AI goes round once to reach level 2, then brings its tokens home. An exact finish is kept.
+    private MoveKind AiForwardKind(int token, int value) =>
+        levels[player] < MaxLevel && EntersHomeColumn(token, value) && MoveDestination(token, value) != Finish
+            ? MoveKind.NextLevel
+            : MoveKind.Forward;
+
+    private int ScoreAiBackwardCapture(int token, int value)
+    {
+        int from = steps[token] == LoopSquare ? TrackLength - 1 : steps[token];
+        Vector2Int cell = Cell(player, from - value);
+        int score = 0;
+        for (int i = 0; i < steps.Length; i++)
+            if (CanCapture(i, player, cell))
+                score += 75;
+        return score;
     }
 
     private int ScoreAiMove(int token, int value)

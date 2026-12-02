@@ -90,7 +90,7 @@ public sealed partial class LudoDice
             int score = 0;
             for (int i = seat * TokensPerPlayer; i < (seat + 1) * TokensPerPlayer; i++)
             {
-                score += steps[i] + 1;
+                score += (steps[i] == LoopSquare ? TrackLength - 1 : steps[i]) + 1;
                 if (steps[i] == Finish)
                     score += finishWeight;
             }
@@ -425,7 +425,8 @@ public sealed partial class LudoDice
             Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
             Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
                 unit * 1.25f, unit * 0.22f);
-            DrawText(label, $"{scores[seat]} pts", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
+            string level = levels[seat] > 1 ? $"  Lv {levels[seat]}" : string.Empty;
+            DrawText(label, $"{scores[seat]} pts{level}", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
                 Cream, TextAnchor.MiddleLeft);
         }
     }

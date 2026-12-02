@@ -7,6 +7,9 @@ public sealed partial class LudoDice
     private const int LastTrackStep = 50;
     private const int Finish = 56;
     private const int TokensPerPlayer = 4;
+    private const int TrackLength = 52;
+    // The one track square behind a color's start. Only a token going round again can stand on it.
+    private const int LoopSquare = Finish + 1;
 
     // The other three track segments are clockwise rotations of this one.
     private static readonly Vector2Int[] RedSegment =
@@ -74,8 +77,10 @@ public sealed partial class LudoDice
     private void ResetMatch()
     {
         pickingForToken = -1;
+        decidingToken = -1;
         homePopStart = float.NegativeInfinity;
         System.Array.Clear(scores, 0, scores.Length);
+        ResetLevels();
         player = ActiveSeats[0];
         rolling = false;
         aiReadyAt = -1;
@@ -138,10 +143,17 @@ public sealed partial class LudoDice
     private bool CanMove(int token, int value)
     {
         int step = steps[token];
+        if (step == LoopSquare)
+            return true;
         return step == Home ? value == 6 : step < Finish && step + value <= Finish;
     }
 
-    private int MoveDestination(int token, int value) => steps[token] == Home ? 0 : steps[token] + value;
+    private int MoveDestination(int token, int value)
+    {
+        if (steps[token] == LoopSquare)
+            return value - 1;
+        return steps[token] == Home ? 0 : steps[token] + value;
+    }
 
     private bool TryAutoMove()
     {
@@ -167,7 +179,7 @@ public sealed partial class LudoDice
             return false;
 
         selectedDie = onlyDie;
-        StartCoroutine(MoveToken(onlyToken));
+        RequestMove(onlyToken);
         return true;
     }
 
@@ -213,7 +225,7 @@ public sealed partial class LudoDice
             int token = pickingForToken;
             pickingForToken = -1;
             selectedDie = die;
-            StartCoroutine(MoveToken(token));
+            RequestMove(token);
             break;
         }
         return true;
@@ -260,20 +272,23 @@ public sealed partial class LudoDice
             return;
         }
         selectedDie = legal == 1 ? 0 : 1;
-        StartCoroutine(MoveToken(selected));
+        RequestMove(selected);
     }
 
-    private IEnumerator MoveToken(int token)
+    private IEnumerator MoveToken(int token, MoveKind kind = MoveKind.Forward)
     {
         pickingForToken = -1;
         phase = MatchPhase.Move;
         RefreshTokens();
-        int destination = MoveDestination(token, MoveValue);
+        int origin = steps[token];
+        int hops = origin == Home ? 1 : MoveValue;
+        int destination = origin;
         Transform piece = tokenObjects[token];
-        for (int step = steps[token] + 1; step <= destination; step++)
+        for (int hop = 1; hop <= hops; hop++)
         {
+            destination = StepAlong(origin, hop, kind);
             Vector3 from = piece.localPosition;
-            Vector3 to = CellPosition(Cell(player, step));
+            Vector3 to = CellPosition(Cell(player, destination));
             float start = Time.unscaledTime;
             const float hopTime = 0.13f;
             while (Time.unscaledTime - start < hopTime)
@@ -327,7 +342,7 @@ public sealed partial class LudoDice
 
     private int CaptureAt(int moved)
     {
-        if (steps[moved] > LastTrackStep)
+        if (!OnTrack(steps[moved]))
             return 0;
 
         int mover = moved / TokensPerPlayer;
@@ -359,7 +374,7 @@ public sealed partial class LudoDice
     private bool CanCapture(int token, int mover, Vector2Int cell)
     {
         int owner = token / TokensPerPlayer;
-        return owner != mover && steps[token] >= 0 && steps[token] <= LastTrackStep &&
+        return owner != mover && OnTrack(steps[token]) &&
             Cell(owner, steps[token]) == cell;
     }
 
@@ -392,10 +407,10 @@ public sealed partial class LudoDice
 
     private static Vector2Int Cell(int owner, int step)
     {
-        if (step > LastTrackStep)
+        if (step > LastTrackStep && step != LoopSquare)
             return Rotate(new Vector2Int(step - LastTrackStep, 7), owner);
 
-        int trackIndex = owner * RedSegment.Length + step;
+        int trackIndex = owner * RedSegment.Length + (step == LoopSquare ? TrackLength - 1 : step);
         return Rotate(RedSegment[trackIndex % RedSegment.Length], (trackIndex / RedSegment.Length) % 4);
     }
 
