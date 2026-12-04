@@ -66,7 +66,7 @@ namespace FourSquare.Core
 
         // Level 4 adds no moves (it changes where kills happen, see StarKillRules).
         private readonly IRuleModule[] levels =
-            { new ClassicRules(), new BackwardRules(), new SidewaysRules(), null, new OppositeLaneRules() };
+            { new ClassicRules(), new BackwardRules(), new SidewaysRules(), null, new OppositeLaneRules(), new AnyLaneRules() };
 
         public List<Move> LegalMoves(GameState state, int token, int die)
         {
@@ -162,6 +162,19 @@ namespace FourSquare.Core
             int opposite = (Board.Owner(token) + 2) % Board.Colors;
             if (Movement.TryWalk(state, token, die, MoveKind.OtherLane, out Move move, opposite) && move.EntersLane)
                 moves.Add(move);
+        }
+    }
+
+    // Level 6: a token may finish through any color's lane. Level 5 already covers the opposite
+    // lane, so this adds the two side lanes. The same rules apply: no lap needed, no level-up.
+    public sealed class AnyLaneRules : IRuleModule
+    {
+        public void AddMoves(GameState state, int token, int die, List<Move> moves)
+        {
+            int color = Board.Owner(token);
+            foreach (int side in new[] { (color + 1) % Board.Colors, (color + 3) % Board.Colors })
+                if (Movement.TryWalk(state, token, die, MoveKind.OtherLane, out Move move, side) && move.EntersLane)
+                    moves.Add(move);
         }
     }
 
