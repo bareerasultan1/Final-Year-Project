@@ -3,7 +3,7 @@ using FourSquare.Core;
 using UnityEngine;
 
 // When a token has more than one legal move for the chosen die (enter the lane or go round again,
-// or move back), the player picks one here.
+// move back, or jump across), the player picks one here.
 public sealed partial class LudoDice
 {
     private int decidingToken = -1;
@@ -31,6 +31,7 @@ public sealed partial class LudoDice
     {
         MoveKind.NextLevel => state.Levels[move.Token] < Rules.MaxLevel ? "Next Level" : "Continue",
         MoveKind.Backward => move.Kills.Count > 0 ? "Move Back & Capture" : "Move Back",
+        MoveKind.Sideways => move.Kills.Count > 0 ? "Jump Across & Capture" : "Jump Across",
         _ => move.EntersLane ? "Go Home" : "Move Forward"
     };
 

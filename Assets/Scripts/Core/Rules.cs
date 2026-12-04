@@ -10,7 +10,10 @@ namespace FourSquare.Core
         // At the top level the token just goes round again ("Continue").
         NextLevel,
 
-        Backward
+        Backward,
+
+        // Level 3: on a roll of 1, jump straight across an arm to the other track row.
+        Sideways
     }
 
     public sealed class Move
@@ -58,7 +61,7 @@ namespace FourSquare.Core
     {
         public const int MaxLevel = 7;
 
-        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardRules() };
+        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardRules(), new SidewaysRules() };
 
         public List<Move> LegalMoves(GameState state, int token, int die)
         {
@@ -134,6 +137,17 @@ namespace FourSquare.Core
         }
     }
 
+    // Level 3: on a roll of exactly 1, a token may jump across an arm. It may jump over a
+    // blockade (the lane lies between the rows) and kills what it lands on.
+    public sealed class SidewaysRules : IRuleModule
+    {
+        public void AddMoves(GameState state, int token, int die, List<Move> moves)
+        {
+            if (Movement.TryJump(state, token, die, out Move move))
+                moves.Add(move);
+        }
+    }
+
     internal static class Movement
     {
         // A token must have travelled at least this far before it may enter its own lane.
@@ -174,19 +188,49 @@ namespace FourSquare.Core
             }
 
             walk.To = current;
-            // Tokens on a safe square, or sharing a blockade the mover stopped on, are not killed.
-            if (current.Zone == Zone.Track && !Board.IsSafeSquare(current.Square) &&
-                !state.IsBlockedFor(color, current.Square))
-            {
-                for (int i = 0; i < state.Tokens.Length; i++)
-                {
-                    TokenState other = state.Tokens[i];
-                    if (Board.Owner(i) != color && other.Zone == Zone.Track && other.Square == current.Square)
-                        walk.Kills.Add(i);
-                }
-            }
+            AddKills(state, color, walk);
             move = walk;
             return true;
+        }
+
+        public static bool TryJump(GameState state, int token, int die, out Move move)
+        {
+            move = null;
+            int color = Board.Owner(token);
+            TokenState from = state.Tokens[token];
+            if (die != 1 || from.Zone != Zone.Track ||
+                !Board.TryJumpPartner(from.Square, out int target, out int arm, out bool incoming))
+                return false;
+
+            // Jumping out of the row that leads to its own lane skips the lane entrance.
+            // A token may only do that once it has completed a lap.
+            bool skipsOwnEntrance = arm == color && incoming;
+            if (skipsOwnEntrance && from.Travelled < LapLength)
+                return false;
+            if (state.IsBlockedFor(color, target))
+                return false;
+
+            // Only the one square of the jump counts towards the lap, not the squares skipped.
+            var to = TokenState.OnTrack(target, from.Travelled + 1, from.LaneClosed && !skipsOwnEntrance);
+            var jump = new Move { Token = token, Die = die, Kind = MoveKind.Sideways, To = to };
+            jump.Path.Add(to);
+            AddKills(state, color, jump);
+            move = jump;
+            return true;
+        }
+
+        private static void AddKills(GameState state, int color, Move move)
+        {
+            TokenState at = move.To;
+            // Tokens on a safe square, or sharing a blockade the mover stopped on, are not killed.
+            if (at.Zone != Zone.Track || Board.IsSafeSquare(at.Square) || state.IsBlockedFor(color, at.Square))
+                return;
+            for (int i = 0; i < state.Tokens.Length; i++)
+            {
+                TokenState other = state.Tokens[i];
+                if (Board.Owner(i) != color && other.Zone == Zone.Track && other.Square == at.Square)
+                    move.Kills.Add(i);
+            }
         }
 
         private static bool TryHop(int color, TokenState from, MoveKind kind, out TokenState next)

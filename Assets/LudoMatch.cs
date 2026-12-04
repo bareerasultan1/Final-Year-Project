@@ -380,6 +380,75 @@ public sealed partial class LudoDice
         }
     }
 
+    private static readonly Color BadgeGold = new(1f, 0.82f, 0.31f);
+    private Texture2D levelBadge;
+
+    // A hexagon badge on every token on the board showing that token's level.
+    private void DrawTokenLevels()
+    {
+        float size = Mathf.Max(18, DiceRect().height * 0.42f);
+        Texture2D hexagon = LevelBadge();
+        for (int i = 0; i < Board.TokenCount; i++)
+        {
+            if (state.Tokens[i].Zone == Zone.Base || !tokenObjects[i].gameObject.activeInHierarchy)
+                continue;
+            Vector3 screen = boardCamera.WorldToScreenPoint(tokenObjects[i].position);
+            Vector2 center = ToGuiPoint(new Vector2(screen.x, screen.y));
+            var badge = new Rect(center.x + size * 0.05f, center.y - size * 1.2f, size, size);
+            GUI.DrawTexture(badge, hexagon);
+
+            // The text area is wider than the badge so the number is never shrunk to fit.
+            var text = new Rect(badge.x - size / 2, badge.y, size * 2, size);
+            int fontSize = Mathf.RoundToInt(size * 0.6f);
+            string level = state.Levels[i].ToString();
+            DrawText(new Rect(text.x, text.y + Mathf.Max(1, size * 0.05f), text.width, text.height),
+                level, fontSize, new Color(0, 0, 0, 0.6f));
+            DrawText(text, level, fontSize, Color.white);
+        }
+    }
+
+    // Navy hexagon with a soft top highlight, a thin gold ring and a faint dark halo, drawn once.
+    private Texture2D LevelBadge()
+    {
+        if (levelBadge != null)
+            return levelBadge;
+
+        const int size = 96;
+        levelBadge = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "Level badge",
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+        var pixels = new Color[size * size];
+        const float aa = 2.2f / size;
+        Color navyTop = new(0.17f, 0.26f, 0.45f);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                // Pointy-top hexagon: m is 1 on the outline, 0 at the center.
+                float px = Mathf.Abs((x + 0.5f) / size * 2 - 1);
+                float py = Mathf.Abs((y + 0.5f) / size * 2 - 1);
+                float m = Mathf.Max(px, 0.5f * px + 0.866f * py) / 0.866f;
+
+                float halo = Mathf.Clamp01((1f - m) / 0.1f) * 0.35f;
+                float ring = Mathf.Clamp01((0.92f - m) / aa);
+                float fill = Mathf.Clamp01((0.8f - m) / aa);
+                float shade = (y + 0.5f) / size;
+                Color inner = Color.Lerp(MenuBackground, navyTop, shade);
+
+                Color c = new(0, 0, 0, halo);
+                c = Color.Lerp(c, BadgeGold, ring);
+                c = Color.Lerp(c, inner, fill);
+                pixels[y * size + x] = c;
+            }
+        }
+        levelBadge.SetPixels(pixels);
+        levelBadge.Apply(false, true);
+        return levelBadge;
+    }
+
     private void DrawTokenHighlights()
     {
         if (phase != MatchPhase.Choose)

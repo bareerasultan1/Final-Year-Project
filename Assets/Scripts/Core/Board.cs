@@ -57,6 +57,33 @@ namespace FourSquare.Core
         public static bool IsStarSquare(int square) => Wrap(square) % SegmentLength == StarOffset;
         public static bool IsSafeSquare(int square) => IsStartSquare(square) || IsStarSquare(square);
 
+        // Each arm has two track rows with the lane between them. On a roll of 1 a level 3 token may
+        // jump straight across the lane to the matching square of the other row. The three squares
+        // at the end of the arm (the outermost row) have no partner.
+        // `arm` is the color whose lane runs through the arm; `incoming` is true on the row that
+        // leads towards that color's lane entrance.
+        public static bool TryJumpPartner(int square, out int partner, out int arm, out bool incoming)
+        {
+            square = Wrap(square);
+            int offset = square % SegmentLength;
+            int segment = square / SegmentLength;
+            partner = -1;
+            arm = -1;
+            incoming = false;
+            if (offset <= 4)
+                arm = segment;
+            else if (offset <= 9)
+            {
+                arm = (segment + 1) % Colors;
+                incoming = true;
+            }
+            else
+                return false;
+
+            partner = Wrap(StartSquare(arm) + 48 - Relative(arm, square));
+            return true;
+        }
+
         public static BoardCell TrackCell(int square)
         {
             square = Wrap(square);

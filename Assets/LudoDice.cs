@@ -191,6 +191,7 @@ public sealed partial class LudoDice : MonoBehaviour
         DrawTimer();
         DrawScores();
         DrawHomePop();
+        DrawTokenLevels();
         if (faces == null)
             return;
 

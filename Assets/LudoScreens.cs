@@ -45,6 +45,8 @@ public sealed partial class LudoDice
     {
         if (menuBackdrop != null)
             Destroy(menuBackdrop);
+        if (levelBadge != null)
+            Destroy(levelBadge);
     }
 
     private int[] ActiveSeats => Seats[playerCount - 2];
