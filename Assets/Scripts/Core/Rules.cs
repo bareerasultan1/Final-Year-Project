@@ -188,6 +188,16 @@ namespace FourSquare.Core
             !Board.IsSafeSquare(square) || (Board.IsStarSquare(square) && state.Levels[token] >= Level);
     }
 
+    // Level 7: a token on level 7 kills inside any lane by landing exactly on a token there.
+    // A lane's owner may also kill visitors in its own lane. Finished tokens are never killed.
+    public static class LaneKillRules
+    {
+        public const int Level = 7;
+
+        public static bool CanKillInLane(GameState state, int token, int laneColor) =>
+            state.Levels[token] >= Level || laneColor == Board.Owner(token);
+    }
+
     internal static class Movement
     {
         // A token must have travelled at least this far before it may enter its own lane.
@@ -263,6 +273,20 @@ namespace FourSquare.Core
         private static void AddKills(GameState state, int color, Move move)
         {
             TokenState at = move.To;
+            if (at.Zone == Zone.Lane)
+            {
+                if (!LaneKillRules.CanKillInLane(state, move.Token, at.LaneColor))
+                    return;
+                for (int i = 0; i < state.Tokens.Length; i++)
+                {
+                    TokenState other = state.Tokens[i];
+                    if (Board.Owner(i) != color && other.Zone == Zone.Lane &&
+                        other.LaneColor == at.LaneColor && other.Square == at.Square)
+                        move.Kills.Add(i);
+                }
+                return;
+            }
+
             // Tokens on a safe square, or sharing a blockade the mover stopped on, are not killed.
             if (at.Zone != Zone.Track || !StarKillRules.CanKillOn(state, move.Token, at.Square) ||
                 state.IsBlockedFor(color, at.Square))
