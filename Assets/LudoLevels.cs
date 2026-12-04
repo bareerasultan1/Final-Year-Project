@@ -32,7 +32,9 @@ public sealed partial class LudoDice
         MoveKind.NextLevel => state.Levels[move.Token] < Rules.MaxLevel ? "Next Level" : "Continue",
         MoveKind.Backward => move.Kills.Count > 0 ? "Move Back & Capture" : "Move Back",
         MoveKind.Sideways => move.Kills.Count > 0 ? "Jump Across & Capture" : "Jump Across",
-        _ => move.EntersLane ? "Go Home" : "Move Forward"
+        MoveKind.OtherLane => $"Enter {PlayerColors[move.To.LaneColor]} Lane",
+        _ when move.EntersLane => "Go Home",
+        _ => decidingMoves.Exists(m => m.Kind == MoveKind.OtherLane) ? "Keep Going" : "Move Forward"
     };
 
     // Grows the prompt on high-resolution phone screens.

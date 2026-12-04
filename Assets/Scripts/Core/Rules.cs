@@ -13,7 +13,10 @@ namespace FourSquare.Core
         Backward,
 
         // Level 3: on a roll of 1, jump straight across an arm to the other track row.
-        Sideways
+        Sideways,
+
+        // Level 5 and up: turn into another color's lane to finish through it.
+        OtherLane
     }
 
     public sealed class Move
@@ -61,7 +64,9 @@ namespace FourSquare.Core
     {
         public const int MaxLevel = 7;
 
-        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardRules(), new SidewaysRules() };
+        // Level 4 adds no moves (it changes where kills happen, see StarKillRules).
+        private readonly IRuleModule[] levels =
+            { new ClassicRules(), new BackwardRules(), new SidewaysRules(), null, new OppositeLaneRules() };
 
         public List<Move> LegalMoves(GameState state, int token, int die)
         {
@@ -69,7 +74,7 @@ namespace FourSquare.Core
             int level = state.Levels[token];
             for (int i = 0; i < level && i < levels.Length; i++)
             {
-                levels[i].AddMoves(state, token, die, moves);
+                levels[i]?.AddMoves(state, token, die, moves);
 
                 // Any token may go round again instead of entering its lane, to reach the next level.
                 if (i == 0 && moves.Count > 0 && moves[0].EntersLane &&
@@ -148,6 +153,18 @@ namespace FourSquare.Core
         }
     }
 
+    // Level 5: a token may also finish through the diagonally opposite color's lane. It may turn in
+    // the first time it reaches that lane; no full lap is needed. Passing it is not a level-up.
+    public sealed class OppositeLaneRules : IRuleModule
+    {
+        public void AddMoves(GameState state, int token, int die, List<Move> moves)
+        {
+            int opposite = (Board.Owner(token) + 2) % Board.Colors;
+            if (Movement.TryWalk(state, token, die, MoveKind.OtherLane, out Move move, opposite) && move.EntersLane)
+                moves.Add(move);
+        }
+    }
+
     // Level 4: a token on level 4 or higher kills on star squares too, every opponent token
     // there (two tokens on a star are never a blockade). Start squares stay safe.
     public static class StarKillRules
@@ -164,7 +181,8 @@ namespace FourSquare.Core
         public const int LapLength = Board.EntranceOffset;
 
         // Walks a token one square at a time. Fails if the move is not allowed.
-        public static bool TryWalk(GameState state, int token, int die, MoveKind kind, out Move move)
+        public static bool TryWalk(GameState state, int token, int die, MoveKind kind, out Move move,
+            int otherLane = -1)
         {
             move = null;
             int color = Board.Owner(token);
@@ -183,7 +201,7 @@ namespace FourSquare.Core
             {
                 for (int hop = 0; hop < die; hop++)
                 {
-                    if (!TryHop(color, current, kind, out TokenState next))
+                    if (!TryHop(color, current, kind, otherLane, out TokenState next))
                         return false;
                     if (next.Zone == Zone.Lane && current.Zone == Zone.Track)
                         walk.EntersLane = true;
@@ -244,7 +262,7 @@ namespace FourSquare.Core
             }
         }
 
-        private static bool TryHop(int color, TokenState from, MoveKind kind, out TokenState next)
+        private static bool TryHop(int color, TokenState from, MoveKind kind, int otherLane, out TokenState next)
         {
             next = from;
             int travelled = from.Travelled + 1;
@@ -257,6 +275,9 @@ namespace FourSquare.Core
                     bool backOverEntrance = from.Square == Board.Wrap(Board.EntranceSquare(color) + 1);
                     next = TokenState.OnTrack(from.Square - 1, travelled, from.LaneClosed || backOverEntrance);
                     return true;
+                case Zone.Track when kind == MoveKind.OtherLane && from.Square == Board.EntranceSquare(otherLane):
+                    next = TokenState.InLane(otherLane, 0, travelled);
+                    return true;
                 case Zone.Track when from.Square == Board.EntranceSquare(color):
                     bool mayEnter = !from.LaneClosed && from.Travelled >= LapLength;
                     // Going on past the entrance opens the lane again for the next time round.
@@ -267,9 +288,10 @@ namespace FourSquare.Core
                 case Zone.Track:
                     next = TokenState.OnTrack(from.Square + 1, travelled, from.LaneClosed);
                     return true;
-                case Zone.Lane when kind == MoveKind.Forward:
+                case Zone.Lane when kind == MoveKind.Forward || kind == MoveKind.OtherLane:
+                    // A token in another color's lane finishes in the center from that side.
                     next = from.Square == Board.LaneLength - 1
-                        ? TokenState.Done(color, travelled)
+                        ? TokenState.Done(from.LaneColor, travelled)
                         : TokenState.InLane(from.LaneColor, from.Square + 1, travelled);
                     return true;
                 default:
