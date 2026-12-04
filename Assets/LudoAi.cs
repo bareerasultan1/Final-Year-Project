@@ -6,6 +6,7 @@ public sealed partial class LudoDice
     private const float AiPause = 0.65f;
     private readonly bool[] aiSeats = new bool[PlayerColors.Length];
     private float aiReadyAt = -1;
+    private readonly AiPolicy aiPolicy = new();
 
     private void UpdateAiTurn()
     {
@@ -28,11 +29,13 @@ public sealed partial class LudoDice
             StartCoroutine(MoveToken(move));
     }
 
+    // The AI's choices are made by AiPolicy in the rules core, which knows every level's moves.
     private bool TryChooseAiMove(out int bestDie, out Move bestMove)
     {
         bestDie = -1;
         bestMove = null;
         int bestScore = int.MinValue;
+        aiPolicy.TimeLeft = Mathf.Clamp01((float)((matchDeadline - Time.unscaledTimeAsDouble) / (durationMinutes * 60)));
         for (int die = 0; die < diceCount; die++)
         {
             if ((pendingDice & (1 << die)) == 0)
@@ -43,7 +46,7 @@ public sealed partial class LudoDice
             {
                 foreach (Move move in rules.LegalMoves(state, token, value))
                 {
-                    int score = ScoreAiMove(move);
+                    int score = aiPolicy.Score(state, move);
                     if (score <= bestScore)
                         continue;
 
@@ -54,24 +57,5 @@ public sealed partial class LudoDice
             }
         }
         return bestMove != null;
-    }
-
-    // AI takes each token round once to reach level 2, then brings it home. An exact finish is kept.
-    private int ScoreAiMove(Move move)
-    {
-        if (move.Kind == MoveKind.Backward)
-            return 75 * move.Kills.Count;
-        if (move.To.Zone == Zone.Finished)
-            return 200;
-
-        bool wantsNextLevel = state.Levels[move.Token] < 2;
-        int score = state.Tokens[move.Token].Zone == Zone.Base ? 35 : move.Die;
-        if (move.Kind == MoveKind.NextLevel)
-            return wantsNextLevel ? score + 18 : int.MinValue + 1;
-        if (move.To.Zone == Zone.Lane)
-            return wantsNextLevel ? score + 17 : score + 18;
-        if (move.Kills.Count > 0)
-            return score + 75 * move.Kills.Count;
-        return Board.IsSafeSquare(move.To.Square) ? score + 9 : score;
     }
 }
