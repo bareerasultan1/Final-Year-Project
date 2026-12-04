@@ -15,16 +15,23 @@ namespace FourSquare.Core
         // Squares this token has moved since it last left its base, counting backward moves too.
         public readonly int Travelled;
 
-        private TokenState(Zone zone, int square, int laneColor, int travelled)
+        // Set when the token moved back over its own lane entrance. It may not enter its lane
+        // until it has gone past the entrance once more.
+        public readonly bool LaneClosed;
+
+        private TokenState(Zone zone, int square, int laneColor, int travelled, bool laneClosed = false)
         {
             Zone = zone;
             Square = square;
             LaneColor = laneColor;
             Travelled = travelled;
+            LaneClosed = laneClosed;
         }
 
         public static TokenState AtBase => new(Zone.Base, -1, -1, 0);
-        public static TokenState OnTrack(int square, int travelled) => new(Zone.Track, Board.Wrap(square), -1, travelled);
+
+        public static TokenState OnTrack(int square, int travelled, bool laneClosed = false) =>
+            new(Zone.Track, Board.Wrap(square), -1, travelled, laneClosed);
         public static TokenState InLane(int color, int index, int travelled) => new(Zone.Lane, index, color, travelled);
         public static TokenState Done(int color, int travelled) => new(Zone.Finished, -1, color, travelled);
 
@@ -37,14 +44,15 @@ namespace FourSquare.Core
         };
 
         public bool Equals(TokenState other) =>
-            Zone == other.Zone && Square == other.Square && LaneColor == other.LaneColor && Travelled == other.Travelled;
+            Zone == other.Zone && Square == other.Square && LaneColor == other.LaneColor &&
+            Travelled == other.Travelled && LaneClosed == other.LaneClosed;
 
         public override bool Equals(object obj) => obj is TokenState other && Equals(other);
-        public override int GetHashCode() => HashCode.Combine(Zone, Square, LaneColor, Travelled);
+        public override int GetHashCode() => HashCode.Combine(Zone, Square, LaneColor, Travelled, LaneClosed);
 
         public override string ToString() => Zone switch
         {
-            Zone.Track => $"Track {Square} ({Travelled} travelled)",
+            Zone.Track => $"Track {Square} ({Travelled} travelled{(LaneClosed ? ", lane closed" : "")})",
             Zone.Lane => $"Lane {LaneColor}:{Square} ({Travelled} travelled)",
             _ => Zone.ToString()
         };

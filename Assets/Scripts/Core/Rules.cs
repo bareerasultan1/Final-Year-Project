@@ -56,7 +56,7 @@ namespace FourSquare.Core
     {
         public const int MaxLevel = 2;
 
-        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardCaptureRules() };
+        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardRules() };
 
         public List<Move> LegalMoves(GameState state, int token, int die)
         {
@@ -117,18 +117,22 @@ namespace FourSquare.Core
         }
     }
 
-    // Level 2, as it works today: a token on the track may move back, but only to kill.
-    public sealed class BackwardCaptureRules : IRuleModule
+    // Level 2: a token on the track may also move backward, but never back past its own start
+    // and never inside a lane.
+    public sealed class BackwardRules : IRuleModule
     {
         public void AddMoves(GameState state, int token, int die, List<Move> moves)
         {
-            if (Movement.TryWalk(state, token, die, MoveKind.Backward, out Move move) && move.Kills.Count > 0)
+            if (Movement.TryWalk(state, token, die, MoveKind.Backward, out Move move))
                 moves.Add(move);
         }
     }
 
     internal static class Movement
     {
+        // A token must have travelled at least this far before it may enter its own lane.
+        public const int LapLength = Board.EntranceOffset;
+
         // Walks a token one square at a time. Fails if the move is not allowed.
         public static bool TryWalk(GameState state, int token, int die, MoveKind kind, out Move move)
         {
@@ -153,7 +157,10 @@ namespace FourSquare.Core
                         return false;
                     if (next.Zone == Zone.Lane && current.Zone == Zone.Track)
                         walk.EntersLane = true;
-                    if (next.Zone == Zone.Track && state.IsBlockedFor(color, next.Square))
+                    // Nobody may pass an opponent's blockade. A backward move may stop on one.
+                    bool last = hop == die - 1;
+                    if (next.Zone == Zone.Track && state.IsBlockedFor(color, next.Square) &&
+                        !(last && kind == MoveKind.Backward))
                         return false;
                     current = next;
                     walk.Path.Add(current);
@@ -161,7 +168,9 @@ namespace FourSquare.Core
             }
 
             walk.To = current;
-            if (current.Zone == Zone.Track && !Board.IsSafeSquare(current.Square))
+            // Tokens on a safe square, or sharing a blockade the mover stopped on, are not killed.
+            if (current.Zone == Zone.Track && !Board.IsSafeSquare(current.Square) &&
+                !state.IsBlockedFor(color, current.Square))
             {
                 for (int i = 0; i < state.Tokens.Length; i++)
                 {
@@ -184,12 +193,18 @@ namespace FourSquare.Core
                     // A token may not go back past its own start.
                     if (Board.Relative(color, from.Square) == 0)
                         return false;
-                    next = TokenState.OnTrack(from.Square - 1, travelled);
+                    bool backOverEntrance = from.Square == Board.Wrap(Board.EntranceSquare(color) + 1);
+                    next = TokenState.OnTrack(from.Square - 1, travelled, from.LaneClosed || backOverEntrance);
                     return true;
-                case Zone.Track:
-                    next = kind == MoveKind.Forward && from.Square == Board.EntranceSquare(color)
+                case Zone.Track when from.Square == Board.EntranceSquare(color):
+                    bool mayEnter = !from.LaneClosed && from.Travelled >= LapLength;
+                    // Going on past the entrance opens the lane again for the next time round.
+                    next = kind == MoveKind.Forward && mayEnter
                         ? TokenState.InLane(color, 0, travelled)
                         : TokenState.OnTrack(from.Square + 1, travelled);
+                    return true;
+                case Zone.Track:
+                    next = TokenState.OnTrack(from.Square + 1, travelled, from.LaneClosed);
                     return true;
                 case Zone.Lane when kind == MoveKind.Forward:
                     next = from.Square == Board.LaneLength - 1
