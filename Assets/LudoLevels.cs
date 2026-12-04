@@ -29,7 +29,7 @@ public sealed partial class LudoDice
 
     private string DecisionLabel(Move move) => move.Kind switch
     {
-        MoveKind.NextLevel => state.Levels[player] < Rules.MaxLevel ? "Start Level 2" : "Go Round Again",
+        MoveKind.NextLevel => state.Levels[move.Token] < Rules.MaxLevel ? "Next Level" : "Continue",
         MoveKind.Backward => move.Kills.Count > 0 ? "Move Back & Capture" : "Move Back",
         _ => move.EntersLane ? "Go Home" : "Move Forward"
     };
@@ -77,7 +77,8 @@ public sealed partial class LudoDice
         Rect panel = DecisionPanel(decidingMoves.Count);
         Panel(panel, MenuBackground, 14);
         DrawText(new Rect(panel.x, panel.y + 6 * DecisionScale, panel.width, 36 * DecisionScale),
-            $"{PlayerColors[player]}: move {MoveValue}", Mathf.RoundToInt(22 * DecisionScale), Cream);
+            $"{PlayerColors[player]} Lv {state.Levels[decidingToken]}: move {MoveValue}",
+            Mathf.RoundToInt(22 * DecisionScale), Cream);
         for (int i = 0; i < decidingMoves.Count; i++)
         {
             Rect button = DecisionButton(panel, i);

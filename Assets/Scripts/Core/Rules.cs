@@ -7,6 +7,7 @@ namespace FourSquare.Core
         Forward,
 
         // Pass the lane entrance and go round the board again, to reach the next level.
+        // At the top level the token just goes round again ("Continue").
         NextLevel,
 
         Backward
@@ -35,12 +36,13 @@ namespace FourSquare.Core
         public int Kills;
         public bool Finished;
         public bool PlayerFinished;
+        public bool LevelledUp;
 
         // A kill or bringing a token home earns another roll.
         public bool EarnsExtraRoll => Kills > 0 || Finished;
     }
 
-    // One level's extra moves. A token whose player is on level N may use modules 1 to N.
+    // One level's extra moves. A token on level N may use modules 1 to N.
     public interface IRuleModule
     {
         void AddMoves(GameState state, int token, int die, List<Move> moves);
@@ -54,19 +56,19 @@ namespace FourSquare.Core
 
     public sealed class Rules
     {
-        public const int MaxLevel = 2;
+        public const int MaxLevel = 7;
 
         private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardRules() };
 
         public List<Move> LegalMoves(GameState state, int token, int die)
         {
             var moves = new List<Move>();
-            int level = state.Levels[Board.Owner(token)];
+            int level = state.Levels[token];
             for (int i = 0; i < level && i < levels.Length; i++)
             {
                 levels[i].AddMoves(state, token, die, moves);
 
-                // Any player may choose to go round again instead of entering their lane.
+                // Any token may go round again instead of entering its lane, to reach the next level.
                 if (i == 0 && moves.Count > 0 && moves[0].EntersLane &&
                     Movement.TryWalk(state, token, die, MoveKind.NextLevel, out Move nextLevel))
                     moves.Add(nextLevel);
@@ -85,6 +87,7 @@ namespace FourSquare.Core
             foreach (int victim in move.Kills)
             {
                 state.Tokens[victim] = TokenState.AtBase;
+                state.Levels[victim] = 1;
                 result.Kills++;
             }
             state.Scores[player] += result.Kills * Scoring.KillPoints;
@@ -95,8 +98,11 @@ namespace FourSquare.Core
                 state.Scores[player] += Scoring.FinishPoints;
             }
 
-            if (move.Kind == MoveKind.NextLevel && state.Levels[player] < MaxLevel)
-                state.Levels[player] = MaxLevel;
+            if (move.Kind == MoveKind.NextLevel && state.Levels[move.Token] < MaxLevel)
+            {
+                state.Levels[move.Token]++;
+                result.LevelledUp = true;
+            }
 
             if (state.HasFinished(player) && !state.FinishOrder.Contains(player))
             {

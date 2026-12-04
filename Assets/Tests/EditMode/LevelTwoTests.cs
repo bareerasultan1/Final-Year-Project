@@ -17,7 +17,7 @@ namespace FourSquare.Tests
         {
             state = new GameState();
             rules = new Rules();
-            state.Levels[Red] = 2;
+            state.Levels[RedA] = 2;
         }
 
         private static int RedSquare(int relative) => Board.Wrap(Board.StartSquare(Red) + relative);
@@ -26,16 +26,16 @@ namespace FourSquare.Tests
             rules.LegalMoves(state, token, die).SingleOrDefault(m => m.Kind == kind);
 
         [Test]
-        public void GoingRoundAgainRaisesThePlayerToLevelTwo()
+        public void GoingRoundAgainRaisesTheTokenToLevelTwo()
         {
-            state.Levels[Red] = 1;
+            state.Levels[RedA] = 1;
             state.Tokens[RedA] = TokenState.OnTrack(RedSquare(48), 48);
 
             Move round = Find(RedA, 4, MoveKind.NextLevel);
             Assert.AreEqual(TokenState.OnTrack(RedSquare(52), 52), round.To);
 
             rules.Apply(state, round);
-            Assert.AreEqual(2, state.Levels[Red]);
+            Assert.AreEqual(2, state.Levels[RedA]);
         }
 
         [Test]
@@ -50,7 +50,7 @@ namespace FourSquare.Tests
         [Test]
         public void LevelOneMayNotMoveBackward()
         {
-            state.Levels[Red] = 1;
+            state.Levels[RedA] = 1;
             state.Tokens[RedA] = TokenState.OnTrack(RedSquare(20), 20);
             Assert.IsNull(Find(RedA, 3, MoveKind.Backward));
         }

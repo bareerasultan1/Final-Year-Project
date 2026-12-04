@@ -56,7 +56,7 @@ public sealed partial class LudoDice
         return bestMove != null;
     }
 
-    // AI goes round once to reach level 2, then brings its tokens home. An exact finish is kept.
+    // AI takes each token round once to reach level 2, then brings it home. An exact finish is kept.
     private int ScoreAiMove(Move move)
     {
         if (move.Kind == MoveKind.Backward)
@@ -64,7 +64,7 @@ public sealed partial class LudoDice
         if (move.To.Zone == Zone.Finished)
             return 200;
 
-        bool wantsNextLevel = state.Levels[player] < Rules.MaxLevel;
+        bool wantsNextLevel = state.Levels[move.Token] < 2;
         int score = state.Tokens[move.Token].Zone == Zone.Base ? 35 : move.Die;
         if (move.Kind == MoveKind.NextLevel)
             return wantsNextLevel ? score + 18 : int.MinValue + 1;

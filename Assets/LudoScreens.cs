@@ -428,7 +428,8 @@ public sealed partial class LudoDice
             Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
             Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
                 unit * 1.25f, unit * 0.22f);
-            string level = state.Levels[seat] > 1 ? $"  Lv {state.Levels[seat]}" : string.Empty;
+            int highest = state.HighestLevel(seat);
+            string level = highest > 1 ? $"  Lv {highest}" : string.Empty;
             DrawText(label, $"{scores[seat]} pts{level}", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
                 Cream, TextAnchor.MiddleLeft);
         }

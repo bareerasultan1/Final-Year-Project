@@ -58,12 +58,15 @@ namespace FourSquare.Core
         };
     }
 
-    // The whole match: every token, each player's score and level, and who has finished.
+    // The whole match: every token and its level, each player's score, and who has finished.
     public sealed class GameState
     {
         public readonly TokenState[] Tokens = new TokenState[Board.TokenCount];
+
+        // Each token has its own level. A killed token goes back to level 1.
+        public readonly int[] Levels = new int[Board.TokenCount];
+
         public readonly int[] Scores = new int[Board.Colors];
-        public readonly int[] Levels = new int[Board.Colors];
         public readonly bool[] Seated = new bool[Board.Colors];
 
         // Players in the order they got all four tokens home.
@@ -84,6 +87,15 @@ namespace FourSquare.Core
                 Seated[seat] = true;
             for (int i = 0; i < Tokens.Length; i++)
                 Tokens[i] = TokenState.AtBase;
+        }
+
+        public int HighestLevel(int color)
+        {
+            int highest = 1;
+            for (int i = Board.FirstToken(color); i < Board.FirstToken(color + 1); i++)
+                if (Levels[i] > highest)
+                    highest = Levels[i];
+            return highest;
         }
 
         public bool HasFinished(int color)
