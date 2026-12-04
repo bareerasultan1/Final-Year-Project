@@ -1,3 +1,4 @@
+using FourSquare.Core;
 using UnityEngine;
 
 public sealed partial class LudoDice
@@ -81,7 +82,7 @@ public sealed partial class LudoDice
     private int DetermineTimedWinner()
     {
         // One finished token outweighs any possible difference in total progress.
-        const int finishWeight = TokensPerPlayer * (Finish + 1) + 1;
+        const int finishWeight = 100000;
         int highest = -1;
         int highestPoints = -1;
         int leader = -1;
@@ -90,8 +91,10 @@ public sealed partial class LudoDice
             int score = 0;
             for (int i = seat * TokensPerPlayer; i < (seat + 1) * TokensPerPlayer; i++)
             {
-                score += (steps[i] == LoopSquare ? TrackLength - 1 : steps[i]) + 1;
-                if (steps[i] == Finish)
+                TokenState token = state.Tokens[i];
+                if (token.Zone != Zone.Base)
+                    score += token.Travelled + 1;
+                if (token.Zone == Zone.Finished)
                     score += finishWeight;
             }
 
@@ -234,7 +237,7 @@ public sealed partial class LudoDice
                 string heading = winner < 0 ? "Draw" : $"{PlayerColors[winner]} wins!";
                 DrawText(new Rect(20, 125, 440, 68), heading, 55, Cream);
                 DrawText(new Rect(23, 207, 434, 50),
-                    timedOut ? "Time is up" : "All four gotiya reached home", 26, Muted);
+                    timedOut ? "Time is up" : "Only one player is left", 26, Muted);
                 DrawMenuButton(AgainButton, "Play Again", true);
                 DrawMenuButton(SetupButton, "Match Setup", false);
                 break;
@@ -425,7 +428,7 @@ public sealed partial class LudoDice
             Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
             Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
                 unit * 1.25f, unit * 0.22f);
-            string level = levels[seat] > 1 ? $"  Lv {levels[seat]}" : string.Empty;
+            string level = state.Levels[seat] > 1 ? $"  Lv {state.Levels[seat]}" : string.Empty;
             DrawText(label, $"{scores[seat]} pts{level}", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
                 Cream, TextAnchor.MiddleLeft);
         }

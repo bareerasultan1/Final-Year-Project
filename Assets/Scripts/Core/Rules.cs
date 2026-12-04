@@ -1,0 +1,204 @@
+using System.Collections.Generic;
+
+namespace FourSquare.Core
+{
+    public enum MoveKind
+    {
+        Forward,
+
+        // Pass the lane entrance and go round the board again, to reach the next level.
+        NextLevel,
+
+        Backward
+    }
+
+    public sealed class Move
+    {
+        public int Token;
+        public int Die;
+        public MoveKind Kind;
+        public TokenState To;
+
+        // Where the token is after each square of the move. The last entry equals To.
+        public readonly List<TokenState> Path = new();
+
+        // Opponent tokens sent back to base by this move.
+        public readonly List<int> Kills = new();
+
+        public bool EntersLane;
+
+        public override string ToString() => $"{Kind} token {Token} by {Die} to {To}";
+    }
+
+    public struct MoveResult
+    {
+        public int Kills;
+        public bool Finished;
+        public bool PlayerFinished;
+
+        // A kill or bringing a token home earns another roll.
+        public bool EarnsExtraRoll => Kills > 0 || Finished;
+    }
+
+    // One level's extra moves. A token whose player is on level N may use modules 1 to N.
+    public interface IRuleModule
+    {
+        void AddMoves(GameState state, int token, int die, List<Move> moves);
+    }
+
+    public static class Scoring
+    {
+        public const int KillPoints = 3;
+        public const int FinishPoints = 5;
+    }
+
+    public sealed class Rules
+    {
+        public const int MaxLevel = 2;
+
+        private readonly IRuleModule[] levels = { new ClassicRules(), new BackwardCaptureRules() };
+
+        public List<Move> LegalMoves(GameState state, int token, int die)
+        {
+            var moves = new List<Move>();
+            int level = state.Levels[Board.Owner(token)];
+            for (int i = 0; i < level && i < levels.Length; i++)
+            {
+                levels[i].AddMoves(state, token, die, moves);
+
+                // Any player may choose to go round again instead of entering their lane.
+                if (i == 0 && moves.Count > 0 && moves[0].EntersLane &&
+                    Movement.TryWalk(state, token, die, MoveKind.NextLevel, out Move nextLevel))
+                    moves.Add(nextLevel);
+            }
+            return moves;
+        }
+
+        public bool CanMove(GameState state, int token, int die) => LegalMoves(state, token, die).Count > 0;
+
+        public MoveResult Apply(GameState state, Move move)
+        {
+            var result = new MoveResult();
+            int player = Board.Owner(move.Token);
+            state.Tokens[move.Token] = move.To;
+
+            foreach (int victim in move.Kills)
+            {
+                state.Tokens[victim] = TokenState.AtBase;
+                result.Kills++;
+            }
+            state.Scores[player] += result.Kills * Scoring.KillPoints;
+
+            if (move.To.Zone == Zone.Finished)
+            {
+                result.Finished = true;
+                state.Scores[player] += Scoring.FinishPoints;
+            }
+
+            if (move.Kind == MoveKind.NextLevel && state.Levels[player] < MaxLevel)
+                state.Levels[player] = MaxLevel;
+
+            if (state.HasFinished(player) && !state.FinishOrder.Contains(player))
+            {
+                state.FinishOrder.Add(player);
+                result.PlayerFinished = true;
+            }
+            return result;
+        }
+    }
+
+    // Level 1: the classic rules.
+    public sealed class ClassicRules : IRuleModule
+    {
+        public void AddMoves(GameState state, int token, int die, List<Move> moves)
+        {
+            if (Movement.TryWalk(state, token, die, MoveKind.Forward, out Move move))
+                moves.Add(move);
+        }
+    }
+
+    // Level 2, as it works today: a token on the track may move back, but only to kill.
+    public sealed class BackwardCaptureRules : IRuleModule
+    {
+        public void AddMoves(GameState state, int token, int die, List<Move> moves)
+        {
+            if (Movement.TryWalk(state, token, die, MoveKind.Backward, out Move move) && move.Kills.Count > 0)
+                moves.Add(move);
+        }
+    }
+
+    internal static class Movement
+    {
+        // Walks a token one square at a time. Fails if the move is not allowed.
+        public static bool TryWalk(GameState state, int token, int die, MoveKind kind, out Move move)
+        {
+            move = null;
+            int color = Board.Owner(token);
+            TokenState current = state.Tokens[token];
+            var walk = new Move { Token = token, Die = die, Kind = kind };
+
+            if (current.Zone == Zone.Base)
+            {
+                // An opponent's blockade can never stand on a start square, so a 6 always lets a token out.
+                if (kind != MoveKind.Forward || die != 6)
+                    return false;
+                current = TokenState.OnTrack(Board.StartSquare(color), 0);
+                walk.Path.Add(current);
+            }
+            else
+            {
+                for (int hop = 0; hop < die; hop++)
+                {
+                    if (!TryHop(color, current, kind, out TokenState next))
+                        return false;
+                    if (next.Zone == Zone.Lane && current.Zone == Zone.Track)
+                        walk.EntersLane = true;
+                    if (next.Zone == Zone.Track && state.IsBlockedFor(color, next.Square))
+                        return false;
+                    current = next;
+                    walk.Path.Add(current);
+                }
+            }
+
+            walk.To = current;
+            if (current.Zone == Zone.Track && !Board.IsSafeSquare(current.Square))
+            {
+                for (int i = 0; i < state.Tokens.Length; i++)
+                {
+                    TokenState other = state.Tokens[i];
+                    if (Board.Owner(i) != color && other.Zone == Zone.Track && other.Square == current.Square)
+                        walk.Kills.Add(i);
+                }
+            }
+            move = walk;
+            return true;
+        }
+
+        private static bool TryHop(int color, TokenState from, MoveKind kind, out TokenState next)
+        {
+            next = from;
+            int travelled = from.Travelled + 1;
+            switch (from.Zone)
+            {
+                case Zone.Track when kind == MoveKind.Backward:
+                    // A token may not go back past its own start.
+                    if (Board.Relative(color, from.Square) == 0)
+                        return false;
+                    next = TokenState.OnTrack(from.Square - 1, travelled);
+                    return true;
+                case Zone.Track:
+                    next = kind == MoveKind.Forward && from.Square == Board.EntranceSquare(color)
+                        ? TokenState.InLane(color, 0, travelled)
+                        : TokenState.OnTrack(from.Square + 1, travelled);
+                    return true;
+                case Zone.Lane when kind == MoveKind.Forward:
+                    next = from.Square == Board.LaneLength - 1
+                        ? TokenState.Done(color, travelled)
+                        : TokenState.InLane(from.LaneColor, from.Square + 1, travelled);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+}

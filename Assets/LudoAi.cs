@@ -1,3 +1,4 @@
+using FourSquare.Core;
 using UnityEngine;
 
 public sealed partial class LudoDice
@@ -23,19 +24,14 @@ public sealed partial class LudoDice
             return;
         }
 
-        if (!TryChooseAiMove(out int die, out int token, out MoveKind kind) || !SelectLegalDie(die))
-            return;
-
-        // SelectLegalDie picks the die; the level changes only once the move is really made.
-        if (kind == MoveKind.NextLevel)
-            levels[player] = MaxLevel;
-        StartCoroutine(MoveToken(token, kind));
+        if (TryChooseAiMove(out int die, out Move move) && SelectLegalDie(die))
+            StartCoroutine(MoveToken(move));
     }
 
-    private bool TryChooseAiMove(out int bestDie, out int bestToken, out MoveKind bestKind)
+    private bool TryChooseAiMove(out int bestDie, out Move bestMove)
     {
-        bestDie = bestToken = -1;
-        bestKind = MoveKind.Forward;
+        bestDie = -1;
+        bestMove = null;
         int bestScore = int.MinValue;
         for (int die = 0; die < diceCount; die++)
         {
@@ -45,67 +41,37 @@ public sealed partial class LudoDice
             int value = visibleFaces[die];
             for (int token = player * TokensPerPlayer; token < (player + 1) * TokensPerPlayer; token++)
             {
-                if (!CanMove(token, value))
-                    continue;
-
-                MoveKind kind = AiForwardKind(token, value);
-                int score = ScoreAiMove(token, value);
-                if (CanCaptureBackward(token, value))
+                foreach (Move move in rules.LegalMoves(state, token, value))
                 {
-                    int backward = ScoreAiBackwardCapture(token, value);
-                    if (backward > score)
-                    {
-                        score = backward;
-                        kind = MoveKind.Backward;
-                    }
-                }
-                if (score <= bestScore)
-                    continue;
+                    int score = ScoreAiMove(move);
+                    if (score <= bestScore)
+                        continue;
 
-                bestScore = score;
-                bestDie = die;
-                bestToken = token;
-                bestKind = kind;
+                    bestScore = score;
+                    bestDie = die;
+                    bestMove = move;
+                }
             }
         }
-        return bestToken >= 0;
+        return bestMove != null;
     }
 
     // AI goes round once to reach level 2, then brings its tokens home. An exact finish is kept.
-    private MoveKind AiForwardKind(int token, int value) =>
-        levels[player] < MaxLevel && EntersHomeColumn(token, value) && MoveDestination(token, value) != Finish
-            ? MoveKind.NextLevel
-            : MoveKind.Forward;
-
-    private int ScoreAiBackwardCapture(int token, int value)
+    private int ScoreAiMove(Move move)
     {
-        int from = steps[token] == LoopSquare ? TrackLength - 1 : steps[token];
-        Vector2Int cell = Cell(player, from - value);
-        int score = 0;
-        for (int i = 0; i < steps.Length; i++)
-            if (CanCapture(i, player, cell))
-                score += 75;
-        return score;
-    }
-
-    private int ScoreAiMove(int token, int value)
-    {
-        int destination = MoveDestination(token, value);
-        if (destination == Finish)
+        if (move.Kind == MoveKind.Backward)
+            return 75 * move.Kills.Count;
+        if (move.To.Zone == Zone.Finished)
             return 200;
 
-        int score = steps[token] == Home ? 35 : value;
-        if (destination > LastTrackStep)
-            return score + 18;
-
-        Vector2Int cell = Cell(player, destination);
-        if (IsSafeCell(cell))
+        bool wantsNextLevel = state.Levels[player] < Rules.MaxLevel;
+        int score = state.Tokens[move.Token].Zone == Zone.Base ? 35 : move.Die;
+        if (move.Kind == MoveKind.NextLevel)
+            return wantsNextLevel ? score + 18 : int.MinValue + 1;
+        if (move.To.Zone == Zone.Lane)
+            return wantsNextLevel ? score + 17 : score + 18;
+        if (Board.IsSafeSquare(move.To.Square))
             return score + 9;
-
-        for (int i = 0; i < steps.Length; i++)
-            if (CanCapture(i, player, cell))
-                score += 75;
-
-        return score;
+        return score + 75 * move.Kills.Count;
     }
 }
