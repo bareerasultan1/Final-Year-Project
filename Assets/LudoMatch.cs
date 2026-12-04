@@ -94,7 +94,11 @@ public sealed partial class LudoDice
 
     private void ResolveRoll()
     {
-        if (!turn.BeginRoll(rolledSix))
+        int sixes = 0;
+        for (int i = 0; i < diceCount; i++)
+            if (visibleFaces[i] == 6)
+                sixes++;
+        if (!turn.BeginRoll(sixes, diceCount))
         {
             StartCoroutine(PassAfterDelay());
             return;
