@@ -70,8 +70,8 @@ public sealed partial class LudoDice
             return wantsNextLevel ? score + 18 : int.MinValue + 1;
         if (move.To.Zone == Zone.Lane)
             return wantsNextLevel ? score + 17 : score + 18;
-        if (Board.IsSafeSquare(move.To.Square))
-            return score + 9;
-        return score + 75 * move.Kills.Count;
+        if (move.Kills.Count > 0)
+            return score + 75 * move.Kills.Count;
+        return Board.IsSafeSquare(move.To.Square) ? score + 9 : score;
     }
 }

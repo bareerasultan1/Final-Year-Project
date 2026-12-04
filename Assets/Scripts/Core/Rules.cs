@@ -148,6 +148,16 @@ namespace FourSquare.Core
         }
     }
 
+    // Level 4: a token on level 4 or higher kills on star squares too, every opponent token
+    // there (two tokens on a star are never a blockade). Start squares stay safe.
+    public static class StarKillRules
+    {
+        public const int Level = 4;
+
+        public static bool CanKillOn(GameState state, int token, int square) =>
+            !Board.IsSafeSquare(square) || (Board.IsStarSquare(square) && state.Levels[token] >= Level);
+    }
+
     internal static class Movement
     {
         // A token must have travelled at least this far before it may enter its own lane.
@@ -223,7 +233,8 @@ namespace FourSquare.Core
         {
             TokenState at = move.To;
             // Tokens on a safe square, or sharing a blockade the mover stopped on, are not killed.
-            if (at.Zone != Zone.Track || Board.IsSafeSquare(at.Square) || state.IsBlockedFor(color, at.Square))
+            if (at.Zone != Zone.Track || !StarKillRules.CanKillOn(state, move.Token, at.Square) ||
+                state.IsBlockedFor(color, at.Square))
                 return;
             for (int i = 0; i < state.Tokens.Length; i++)
             {
