@@ -6,7 +6,7 @@ public sealed partial class LudoDice
     private const float AiPause = 0.65f;
     private readonly bool[] aiSeats = new bool[PlayerColors.Length];
     private float aiReadyAt = -1;
-    private readonly AiPolicy aiPolicy = new();
+    private AiPolicy aiPolicy = new();
 
     private void UpdateAiTurn()
     {

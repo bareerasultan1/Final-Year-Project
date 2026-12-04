@@ -12,7 +12,7 @@ public sealed partial class LudoDice
     private enum MatchPhase { Roll, Choose, Move, Pass, Won }
 
     private readonly GameState state = new();
-    private readonly Rules rules = new();
+    private Rules rules = new();
     private readonly Turn turn = new();
     private readonly Vector3[] homePositions = new Vector3[Board.TokenCount];
     private readonly Vector3[] tokenScales = new Vector3[Board.TokenCount];
@@ -28,10 +28,17 @@ public sealed partial class LudoDice
     private float captureNoticeUntil;
 
     private int[] scores => state.Scores;
+    private readonly float[] shownScores = new float[Board.Colors];
+    private readonly int[] scorePopAmount = new int[Board.Colors];
+    private readonly float[] scorePopStart = { -99f, -99f, -99f, -99f };
     private int MoveValue => visibleFaces[selectedDie];
 
     private void InitializeMatch()
     {
+        LudoConfig config = LudoConfig.Load();
+        rules = new Rules(config.Scores);
+        aiPolicy = new AiPolicy(config.Ai);
+
         if (board == null)
             board = GameObject.Find("Ludo Board")?.transform;
 
@@ -67,6 +74,11 @@ public sealed partial class LudoDice
         decidingToken = -1;
         homePopStart = float.NegativeInfinity;
         state.Reset(ActiveSeats);
+        for (int i = 0; i < Board.Colors; i++)
+        {
+            shownScores[i] = 0;
+            scorePopStart[i] = -99f;
+        }
         turn.Reset();
         player = ActiveSeats[0];
         rolling = false;
@@ -272,6 +284,11 @@ public sealed partial class LudoDice
         pendingDice &= ~(1 << selectedDie);
         MoveResult outcome = rules.Apply(state, move);
         turn.Record(outcome);
+        if (outcome.Points > 0)
+        {
+            scorePopAmount[player] = outcome.Points;
+            scorePopStart[player] = Time.unscaledTime;
+        }
         if (outcome.Finished)
         {
             homePopPosition = piece.position;

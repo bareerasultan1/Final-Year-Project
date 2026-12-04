@@ -47,6 +47,8 @@ public sealed partial class LudoDice
             Destroy(menuBackdrop);
         if (levelBadge != null)
             Destroy(levelBadge);
+        if (arrowIcon != null)
+            Destroy(arrowIcon);
     }
 
     private int[] ActiveSeats => Seats[playerCount - 2];
@@ -430,10 +432,23 @@ public sealed partial class LudoDice
             Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
             Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
                 unit * 1.25f, unit * 0.22f);
-            int highest = state.HighestLevel(seat);
-            string level = highest > 1 ? $"  Lv {highest}" : string.Empty;
-            DrawText(label, $"{scores[seat]} pts{level}", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
-                Cream, TextAnchor.MiddleLeft);
+
+            // The shown score counts up to the real one; a change makes it pulse and floats "+N" above.
+            shownScores[seat] = Mathf.MoveTowards(shownScores[seat], scores[seat],
+                Mathf.Max(30, Mathf.Abs(scores[seat] - shownScores[seat]) * 3) * Time.unscaledDeltaTime);
+            float since = Time.unscaledTime - scorePopStart[seat];
+            float pulse = since < 0.45f ? Mathf.Sin(since / 0.45f * Mathf.PI) : 0;
+            int fontSize = Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f * (1 + 0.35f * pulse)));
+            DrawText(label, $"{Mathf.RoundToInt(shownScores[seat])} pts", fontSize,
+                Color.Lerp(Cream, HomeColor, pulse), TextAnchor.MiddleLeft);
+
+            if (since < 1.3f)
+            {
+                float fade = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.6f, 1.3f, since));
+                Rect pop = new(label.x, label.y - unit * (0.2f + 0.35f * since), label.width, label.height);
+                DrawText(pop, $"+{scorePopAmount[seat]}", Mathf.Max(10, Mathf.RoundToInt(unit * 0.22f)),
+                    new Color(HomeColor.r, HomeColor.g, HomeColor.b, fade), TextAnchor.MiddleLeft);
+            }
         }
     }
 

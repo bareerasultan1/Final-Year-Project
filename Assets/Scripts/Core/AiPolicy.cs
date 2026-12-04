@@ -3,6 +3,7 @@ using System.Collections.Generic;
 namespace FourSquare.Core
 {
     // Every number the AI uses to rank a move, in one place.
+    [System.Serializable]
     public sealed class AiWeights
     {
         public int Kill = 40;

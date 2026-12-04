@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace FourSquare.Core
@@ -44,6 +45,12 @@ namespace FourSquare.Core
         public bool PlayerFinished;
         public bool LevelledUp;
 
+        // "Continue" at level 7: one more lap round the board.
+        public bool ExtraLap;
+
+        // Points this move earned for the mover.
+        public int Points;
+
         // A kill or bringing a token home earns another roll.
         public bool EarnsExtraRoll => Kills > 0 || Finished;
     }
@@ -54,15 +61,50 @@ namespace FourSquare.Core
         void AddMoves(GameState state, int token, int die, List<Move> moves);
     }
 
-    public static class Scoring
+    // Points for each scoring event. Being killed costs nothing.
+    [Serializable]
+    public sealed class ScoreTable
     {
-        public const int KillPoints = 3;
-        public const int FinishPoints = 5;
+        // A level-up earns this times the new level.
+        public int LevelUpPerLevel = 10;
+
+        // Points for bringing a token home on level 1 to 7.
+        public int[] FinishByLevel = { 10, 15, 25, 35, 50, 65, 85 };
+
+        // Each extra lap a level 7 token makes ("Continue").
+        public int ExtraLap = 15;
+
+        // Per token killed.
+        public int Kill = 10;
+        public int StarKill = 15;
+        public int LaneKill = 25;
+
+        // The first player to get all four tokens home.
+        public int FirstHome = 100;
+
+        public int FinishPoints(int level)
+        {
+            if (FinishByLevel == null || FinishByLevel.Length == 0)
+                return 0;
+            int index = Math.Max(0, Math.Min(level, FinishByLevel.Length) - 1);
+            return FinishByLevel[index];
+        }
+
+        public int KillPoints(TokenState victim)
+        {
+            if (victim.Zone == Zone.Lane)
+                return LaneKill;
+            return victim.Zone == Zone.Track && Board.IsStarSquare(victim.Square) ? StarKill : Kill;
+        }
     }
 
     public sealed class Rules
     {
         public const int MaxLevel = 7;
+
+        public readonly ScoreTable Scores;
+
+        public Rules(ScoreTable scores = null) => Scores = scores ?? new ScoreTable();
 
         // Level 4 adds no moves (it changes where kills happen, see StarKillRules).
         private readonly IRuleModule[] levels =
@@ -94,29 +136,42 @@ namespace FourSquare.Core
 
             foreach (int victim in move.Kills)
             {
+                result.Points += Scores.KillPoints(state.Tokens[victim]);
                 state.Tokens[victim] = TokenState.AtBase;
                 state.Levels[victim] = 1;
                 result.Kills++;
             }
-            state.Scores[player] += result.Kills * Scoring.KillPoints;
+
+            if (move.Kind == MoveKind.NextLevel)
+            {
+                if (state.Levels[move.Token] < MaxLevel)
+                {
+                    state.Levels[move.Token]++;
+                    result.LevelledUp = true;
+                    result.Points += Scores.LevelUpPerLevel * state.Levels[move.Token];
+                }
+                else
+                {
+                    result.ExtraLap = true;
+                    result.Points += Scores.ExtraLap;
+                }
+            }
 
             if (move.To.Zone == Zone.Finished)
             {
                 result.Finished = true;
-                state.Scores[player] += Scoring.FinishPoints;
-            }
-
-            if (move.Kind == MoveKind.NextLevel && state.Levels[move.Token] < MaxLevel)
-            {
-                state.Levels[move.Token]++;
-                result.LevelledUp = true;
+                result.Points += Scores.FinishPoints(state.Levels[move.Token]);
             }
 
             if (state.HasFinished(player) && !state.FinishOrder.Contains(player))
             {
                 state.FinishOrder.Add(player);
                 result.PlayerFinished = true;
+                if (state.FinishOrder.Count == 1)
+                    result.Points += Scores.FirstHome;
             }
+
+            state.Scores[player] += result.Points;
             return result;
         }
     }
