@@ -89,6 +89,13 @@ public sealed partial class LudoDice : MonoBehaviour
             return;
         }
 
+        if (decidingToken >= 0)
+        {
+            if (TryGetPointer(out Vector2 choice))
+                HandleDecision(choice);
+            return;
+        }
+
         if (phase == MatchPhase.Choose && TryAutoMove())
             return;
 
@@ -184,6 +191,7 @@ public sealed partial class LudoDice : MonoBehaviour
         DrawTimer();
         DrawScores();
         DrawHomePop();
+        DrawTokenLevels();
         if (faces == null)
             return;
 
@@ -212,5 +220,6 @@ public sealed partial class LudoDice : MonoBehaviour
         }
         DrawTokenHighlights();
         DrawNumberPicker();
+        DrawDecision();
     }
 }

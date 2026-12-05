@@ -1,3 +1,4 @@
+using FourSquare.Core;
 using UnityEngine;
 
 public sealed partial class LudoDice
@@ -44,6 +45,10 @@ public sealed partial class LudoDice
     {
         if (menuBackdrop != null)
             Destroy(menuBackdrop);
+        if (levelBadge != null)
+            Destroy(levelBadge);
+        if (arrowIcon != null)
+            Destroy(arrowIcon);
     }
 
     private int[] ActiveSeats => Seats[playerCount - 2];
@@ -81,7 +86,7 @@ public sealed partial class LudoDice
     private int DetermineTimedWinner()
     {
         // One finished token outweighs any possible difference in total progress.
-        const int finishWeight = TokensPerPlayer * (Finish + 1) + 1;
+        const int finishWeight = 100000;
         int highest = -1;
         int highestPoints = -1;
         int leader = -1;
@@ -90,8 +95,10 @@ public sealed partial class LudoDice
             int score = 0;
             for (int i = seat * TokensPerPlayer; i < (seat + 1) * TokensPerPlayer; i++)
             {
-                score += steps[i] + 1;
-                if (steps[i] == Finish)
+                TokenState token = state.Tokens[i];
+                if (token.Zone != Zone.Base)
+                    score += token.Travelled + 1;
+                if (token.Zone == Zone.Finished)
                     score += finishWeight;
             }
 
@@ -234,7 +241,7 @@ public sealed partial class LudoDice
                 string heading = winner < 0 ? "Draw" : $"{PlayerColors[winner]} wins!";
                 DrawText(new Rect(20, 125, 440, 68), heading, 55, Cream);
                 DrawText(new Rect(23, 207, 434, 50),
-                    timedOut ? "Time is up" : "All four gotiya reached home", 26, Muted);
+                    timedOut ? "Time is up" : "Only one player is left", 26, Muted);
                 DrawMenuButton(AgainButton, "Play Again", true);
                 DrawMenuButton(SetupButton, "Match Setup", false);
                 break;
@@ -425,8 +432,23 @@ public sealed partial class LudoDice
             Vector3 position = boardCamera.WorldToScreenPoint(profile.TransformPoint(new Vector3(-0.94f, -0.31f, 0)));
             Rect label = new(position.x, Screen.height - position.y - unit * 0.11f,
                 unit * 1.25f, unit * 0.22f);
-            DrawText(label, $"{scores[seat]} pts", Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f)),
-                Cream, TextAnchor.MiddleLeft);
+
+            // The shown score counts up to the real one; a change makes it pulse and floats "+N" above.
+            shownScores[seat] = Mathf.MoveTowards(shownScores[seat], scores[seat],
+                Mathf.Max(30, Mathf.Abs(scores[seat] - shownScores[seat]) * 3) * Time.unscaledDeltaTime);
+            float since = Time.unscaledTime - scorePopStart[seat];
+            float pulse = since < 0.45f ? Mathf.Sin(since / 0.45f * Mathf.PI) : 0;
+            int fontSize = Mathf.Max(9, Mathf.RoundToInt(unit * 0.18f * (1 + 0.35f * pulse)));
+            DrawText(label, $"{Mathf.RoundToInt(shownScores[seat])} pts", fontSize,
+                Color.Lerp(Cream, HomeColor, pulse), TextAnchor.MiddleLeft);
+
+            if (since < 1.3f)
+            {
+                float fade = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.6f, 1.3f, since));
+                Rect pop = new(label.x, label.y - unit * (0.2f + 0.35f * since), label.width, label.height);
+                DrawText(pop, $"+{scorePopAmount[seat]}", Mathf.Max(10, Mathf.RoundToInt(unit * 0.22f)),
+                    new Color(HomeColor.r, HomeColor.g, HomeColor.b, fade), TextAnchor.MiddleLeft);
+            }
         }
     }
 

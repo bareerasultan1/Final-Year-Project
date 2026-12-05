@@ -1,3 +1,4 @@
+using FourSquare.Core;
 using UnityEngine;
 
 public sealed partial class LudoDice
@@ -5,6 +6,7 @@ public sealed partial class LudoDice
     private const float AiPause = 0.65f;
     private readonly bool[] aiSeats = new bool[PlayerColors.Length];
     private float aiReadyAt = -1;
+    private AiPolicy aiPolicy = new();
 
     private void UpdateAiTurn()
     {
@@ -23,14 +25,17 @@ public sealed partial class LudoDice
             return;
         }
 
-        if (TryChooseAiMove(out int die, out int token) && SelectLegalDie(die))
-            StartCoroutine(MoveToken(token));
+        if (TryChooseAiMove(out int die, out Move move) && SelectLegalDie(die))
+            StartCoroutine(MoveToken(move));
     }
 
-    private bool TryChooseAiMove(out int bestDie, out int bestToken)
+    // The AI's choices are made by AiPolicy in the rules core, which knows every level's moves.
+    private bool TryChooseAiMove(out int bestDie, out Move bestMove)
     {
-        bestDie = bestToken = -1;
+        bestDie = -1;
+        bestMove = null;
         int bestScore = int.MinValue;
+        aiPolicy.TimeLeft = Mathf.Clamp01((float)((matchDeadline - Time.unscaledTimeAsDouble) / (durationMinutes * 60)));
         for (int die = 0; die < diceCount; die++)
         {
             if ((pendingDice & (1 << die)) == 0)
@@ -39,39 +44,18 @@ public sealed partial class LudoDice
             int value = visibleFaces[die];
             for (int token = player * TokensPerPlayer; token < (player + 1) * TokensPerPlayer; token++)
             {
-                if (!CanMove(token, value))
-                    continue;
+                foreach (Move move in rules.LegalMoves(state, token, value))
+                {
+                    int score = aiPolicy.Score(state, move);
+                    if (score <= bestScore)
+                        continue;
 
-                int score = ScoreAiMove(token, value);
-                if (score <= bestScore)
-                    continue;
-
-                bestScore = score;
-                bestDie = die;
-                bestToken = token;
+                    bestScore = score;
+                    bestDie = die;
+                    bestMove = move;
+                }
             }
         }
-        return bestToken >= 0;
-    }
-
-    private int ScoreAiMove(int token, int value)
-    {
-        int destination = MoveDestination(token, value);
-        if (destination == Finish)
-            return 200;
-
-        int score = steps[token] == Home ? 35 : value;
-        if (destination > LastTrackStep)
-            return score + 18;
-
-        Vector2Int cell = Cell(player, destination);
-        if (IsSafeCell(cell))
-            return score + 9;
-
-        for (int i = 0; i < steps.Length; i++)
-            if (CanCapture(i, player, cell))
-                score += 75;
-
-        return score;
+        return bestMove != null;
     }
 }
